@@ -10,6 +10,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.MimeTypeMap
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebChromeClient.FileChooserParams
@@ -170,11 +171,7 @@ class MainActivity : AppCompatActivity() {
                 fileChooserCallback = filePathCallback
 
                 return try {
-                    val chooserIntent = fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "*/*"
-                    }
-                    fileChooserLauncher.launch(chooserIntent)
+                    fileChooserLauncher.launch(buildFileChooserIntent(fileChooserParams))
                     appendLog("Opening Android file picker")
                     true
                 } catch (exc: Exception) {
@@ -183,6 +180,40 @@ class MainActivity : AppCompatActivity() {
                     fileChooserCallback = null
                     false
                 }
+            }
+        }
+    }
+
+    // FileChooserParams.createIntent() turns accept=".json,application/json" into a MIME filter
+    // (on some WebView versions literally ".json"), and Android often labels .json files as
+    // application/octet-stream or text/plain (Telegram, Drive, copied over USB): the picker then
+    // greys the config out. JSON imports show every file (the page validates the content);
+    // other filters (e.g. image/png) are kept, with extensions mapped to MIME types.
+    private fun buildFileChooserIntent(params: FileChooserParams?): Intent {
+        val mimeTypes = params?.acceptTypes.orEmpty()
+            .flatMap { it.split(",") }
+            .map { it.trim().lowercase(Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+            .map { type ->
+                if (type.startsWith(".")) {
+                    MimeTypeMap.getSingleton().getMimeTypeFromExtension(type.substring(1)) ?: "*/*"
+                } else {
+                    type
+                }
+            }
+            .distinct()
+
+        return Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            val filtered = mimeTypes.isNotEmpty() &&
+                "*/*" !in mimeTypes &&
+                mimeTypes.none { it.contains("json") }
+            if (filtered) {
+                putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes.toTypedArray())
+            }
+            if (params?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             }
         }
     }

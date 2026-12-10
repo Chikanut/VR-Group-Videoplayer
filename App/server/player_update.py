@@ -43,7 +43,8 @@ async def update_players() -> Dict[str, Any]:
     if not path:
         return {"success": False, "error": "Player APK not found: set its path in Settings"}
 
-    sha256 = await asyncio.to_thread(sha256_file, path)
+    # run_in_executor, not asyncio.to_thread: the Android build runs Python 3.8.
+    sha256 = await asyncio.get_running_loop().run_in_executor(None, sha256_file, path)
     command = {"type": "command", "action": "update", "url": APK_URL_PATH, "sha256": sha256}
 
     sent = []
